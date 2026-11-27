@@ -1,21 +1,24 @@
-name: Build and push payment service image
+name: Build and deploy payment service
 
 on:
+  push:
+    branches:
+      - main
   workflow_dispatch:
-    inputs:
-      image_tag:
-        description: Image version tag to publish (for example, 0.1.0)
-        required: true
-        default: 0.1.0
-        type: string
 
 permissions:
   contents: read
 
+concurrency:
+  group: payment-service-deploy-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
-  build-and-push:
-    name: Build and push to ECR
+  build:
+    name: Build and push image to ECR
     runs-on: ubuntu-latest
+    outputs:
+      image_uri: ${{ steps.image.outputs.uri }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v6
@@ -31,10 +34,18 @@ jobs:
         id: login-ecr
         uses: aws-actions/amazon-ecr-login@v2
 
+      - name: Set image URI
+        id: image
+        env:
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
+          IMAGE_TAG: sha-${{ github.sha }}
+        run: echo "uri=$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG" >> "$GITHUB_OUTPUT"
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Build and push image
+      - name: Build and push image tags
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -43,5 +54,52 @@ jobs:
           provenance: false
           sbom: false
           tags: |
-            ${{ steps.login-ecr.outputs.registry }}/${{ vars.ECR_REPOSITORY }}:${{ inputs.image_tag }}
-            ${{ steps.login-ecr.outputs.registry }}/${{ vars.ECR_REPOSITORY }}:sha-${{ github.sha }}
+            ${{ steps.login-ecr.outputs.registry }}/${{ vars.ECR_REPOSITORY }}:latest
+            ${{ steps.image.outputs.uri }}
+
+  deploy:
+    name: Register task definition and deploy to ECS
+    if: ${{ vars.ECS_DEPLOY_ENABLED == 'true' }}
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      ECS_TASK_EXECUTION_ROLE_ARN: ${{ vars.ECS_TASK_EXECUTION_ROLE_ARN }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v6.3.1
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Add account-specific task execution role and region
+        run: |
+          test -n "$ECS_TASK_EXECUTION_ROLE_ARN" || { echo "ECS_TASK_EXECUTION_ROLE_ARN is required"; exit 1; }
+          test -n "$AWS_REGION" || { echo "AWS_REGION is required"; exit 1; }
+          jq \
+            --arg execution_role "$ECS_TASK_EXECUTION_ROLE_ARN" \
+            --arg region "$AWS_REGION" \
+            '.executionRoleArn = $execution_role
+             | .containerDefinitions[0].logConfiguration.options["awslogs-region"] = $region' \
+            task-definition.json > task-definition.rendered.json
+
+      - name: Render task definition with this build's image
+        id: render-task-definition
+        uses: aws-actions/amazon-ecs-render-task-definition@v1.9.1
+        with:
+          task-definition: task-definition.rendered.json
+          container-name: payment-api
+          image: ${{ needs.build.outputs.image_uri }}
+
+      - name: Deploy task definition to ECS
+        uses: aws-actions/amazon-ecs-deploy-task-definition@v2.6.4
+        with:
+          task-definition: ${{ steps.render-task-definition.outputs.task-definition }}
+          service: ${{ vars.ECS_SERVICE }}
+          cluster: ${{ vars.ECS_CLUSTER }}
+          wait-for-service-stability: true
+          wait-max-delay-seconds: 15
