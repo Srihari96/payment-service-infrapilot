@@ -1,0 +1,1 @@
+"""Sample payment service package."""
