@@ -3,21 +3,17 @@
 import logging
 import random
 
-from fastapi import FastAPI, HTTPException
-from pydantic import Field
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from fastapi import FastAPI
+from fastapi.responses import JSONResponse
 
-
-class Settings(BaseSettings):
-    """Runtime settings loaded from environment variables."""
-
-    model_config = SettingsConfigDict(env_prefix="", case_sensitive=False)
-
-    trigger_error_probability: float = Field(default=0.5, ge=0.0, le=1.0)
-
-
-settings = Settings()
 logger = logging.getLogger("payment.sample")
+SIMULATED_ERRORS = (
+    ("PAY-DB-001", "Database connection timed out while loading payment details."),
+    ("PAY-GW-002", "Payment gateway did not respond before the request deadline."),
+    ("PAY-AUTH-003", "Payment authorization service returned an unexpected response."),
+    ("PAY-LIMIT-004", "Payment request rate limit exceeded."),
+    ("PAY-LEDGER-005", "Unable to write the payment record to the ledger."),
+)
 
 app = FastAPI(
     title="Sample Payment Service",
@@ -33,18 +29,12 @@ async def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-@app.post("/trigger-error", tags=["demo"])
-async def trigger_error() -> dict[str, str]:
-    """Randomly emit a simulated application error for deployment investigations."""
-    if random.random() < settings.trigger_error_probability:
-        logger.error(
-            "Simulated application failure from /trigger-error: "
-            "database connection timeout"
-        )
-        raise HTTPException(
-            status_code=500,
-            detail="Simulated application error. Check the application logs for details.",
-        )
-
-    logger.info("/trigger-error completed without an error")
-    return {"status": "ok", "message": "No simulated error occurred this time."}
+@app.get("/trigger-error", tags=["demo"])
+async def trigger_error() -> JSONResponse:
+    """Return a simulated server error with a randomly selected code and message."""
+    error_code, message = random.choice(SIMULATED_ERRORS)
+    logger.error("Simulated payment failure code=%s message=%s", error_code, message)
+    return JSONResponse(
+        status_code=500,
+        content={"error": {"code": error_code, "message": message}},
+    )

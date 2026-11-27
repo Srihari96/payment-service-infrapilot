@@ -16,9 +16,7 @@ uvicorn payment.main:app --reload
 The API exposes:
 
 - `GET /health` (also available at `/healthcheck`) for deployment health verification.
-- `POST /trigger-error` which randomly returns HTTP 500 and writes a simulated failure to stdout logs.
-
-The simulated failure probability defaults to 50%. Set `TRIGGER_ERROR_PROBABILITY` between `0` and `1` to change it; use `1` to force a failure and `0` to disable failures.
+- `GET /trigger-error` which always returns HTTP 500 with a randomly selected payment error code and message. The same code and message are written to stdout logs.
 
 ## Build and run the container
 
@@ -27,7 +25,7 @@ docker build -t payment-service:local .
 docker run --rm -p 8000:8000 payment-service:local
 ```
 
-Then open `http://localhost:8000/health` or send a POST request to `http://localhost:8000/trigger-error`.
+Then open `http://localhost:8000/health` or `http://localhost:8000/trigger-error` in a browser. The second endpoint returns a simulated HTTP 500 error on every request.
 
 ## GitHub Actions deployment
 
