@@ -1,0 +1,43 @@
+name: Stop payment service
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  stop-service:
+    name: Scale ECS service to zero
+    runs-on: ubuntu-latest
+    env:
+      ECS_CLUSTER: ${{ vars.ECS_CLUSTER }}
+      ECS_SERVICE: ${{ vars.ECS_SERVICE }}
+      AWS_REGION: ${{ vars.AWS_REGION }}
+    steps:
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v6.3.1
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Check required configuration
+        run: |
+          test -n "$ECS_CLUSTER" || { echo "ECS_CLUSTER is required"; exit 1; }
+          test -n "$ECS_SERVICE" || { echo "ECS_SERVICE is required"; exit 1; }
+          test -n "$AWS_REGION" || { echo "AWS_REGION is required"; exit 1; }
+
+      - name: Scale service to zero
+        run: aws ecs update-service --cluster "$ECS_CLUSTER" --service "$ECS_SERVICE" --desired-count 0
+
+      - name: Wait for service tasks to stop
+        run: aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE"
+
+      - name: Confirm service is stopped
+        run: |
+          aws ecs describe-services \
+            --cluster "$ECS_CLUSTER" \
+            --services "$ECS_SERVICE" \
+            --query 'services[0].[status,desiredCount,runningCount,pendingCount]' \
+            --output table

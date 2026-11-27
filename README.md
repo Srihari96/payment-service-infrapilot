@@ -44,3 +44,5 @@ Configure these repository variables under **Settings → Secrets and variables 
 
 Before enabling deployment, create the `/ecs/payment-api` CloudWatch log group and make sure the task execution role can pull from ECR and write to CloudWatch Logs. Keep `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` as Actions secrets. The deploy job stays skipped until `ECS_DEPLOY_ENABLED` is set to `true`, so image builds can run while the ECS service is being configured.
 
+Use **Actions → Stop payment service → Run workflow** to scale the ECS service to zero after testing. The workflow waits for its tasks to stop. ECR images and CloudWatch logs remain stored; this only stops the running service tasks.
+
