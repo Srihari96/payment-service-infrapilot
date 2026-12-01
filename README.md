@@ -29,7 +29,7 @@ Then open `http://localhost:8000/health` or `http://localhost:8000/trigger-error
 
 ## GitHub Actions deployment
 
-The workflow in `.github/workflows/build-push-ecr.yml` is manual-only. Run it from **Actions → Build and deploy payment service → Run workflow** and enter a Git tag/ref such as `v1.1.0`. It builds that version and pushes `latest`, the version tag, and a unique commit-tagged image to ECR. When ECS deployment is enabled, it registers a new revision from `task-definition.json` using the immutable commit-tagged image, updates the service, and waits for it to stabilize. The task definition checks `/health` inside the container and sends stdout/stderr to CloudWatch Logs.
+The workflow in `.github/workflows/build-push-ecr.yml` is manual-only. Run it from **Actions → Build and deploy payment service → Run workflow** and enter a Git tag/ref such as `v1.1.0`. It builds that version and pushes `latest`, the version tag, and a unique commit-tagged image to ECR. When ECS deployment is enabled, it registers a new revision from `task-definition.json` using the immutable commit-tagged image, sets the service desired task count to `1`, updates the service, and waits for it to stabilize. The task definition checks `/health` inside the container and sends stdout/stderr to CloudWatch Logs.
 
 Configure these repository variables under **Settings → Secrets and variables → Actions → Variables**:
 
